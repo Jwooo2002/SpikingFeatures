@@ -3,34 +3,52 @@
 SNN (Spiking Neural Network) based image feature extraction and face detection pipeline.
 
 Event camera data is scarce, but SNN spike features from ordinary photos closely resemble event frames.
-This pipeline leverages that similarity to convert large-scale face datasets (e.g. CelebA) into event-camera-style training data, enabling face detection on DVS-like imagery.
+This pipeline converts large-scale face datasets (e.g. CelebA) into event-camera-style training data, enabling face detection on DVS-like imagery.
 
 ## Pipeline Overview
 
 ```
-[Event Camera .aedat4]              [Reference Photo (1 shot)]
-        |                                   |
-   Step 1: dv.py                   Step 2: infer_spike.py
-   (event frame generation)        (SNN all-channel spikeB + spikeW extraction)
-        |                                   |
-        |                          Step 3: overlay_spike.py
-        |                          (all-channel overlay, 4 directions)
-        |                                   |
-        +------------- Step 3' -------------+
-               eval_arfid_overlay.py
-           (per-channel overlay vs event frame ArtFID -> Top-K channels)
-                          |
-             Step 4: infer_spike.py
-          (CelebA full dataset, Top-K channels only -> spikeB + spikeW)
-                          |
-             Step 5: overlay_spike.py
-          (spikeB + spikeW probabilistic overlay, 4 directions)
-                          |
-             Step 6: prepare_dataset.py
-          (overlay output + label.txt -> RetinaFace format)
-                          |
-             Step 7: train.py -> detect.py
-          (RetinaFace training & face detection)
+┌─────────────────────────────────────────────────────────────────┐
+│  PHASE 1: Channel Calibration          calibrate.py             │
+│                                                                  │
+│  data/prepare/raw/*.aedat4                                       │
+│       │  Step 1: dv.py                                          │
+│       ▼                                                          │
+│  data/prepare/frames/   ◄── event frames (style reference)      │
+│                                                                  │
+│  data/prepare/ref/      ◄── reference photo(s)                  │
+│       │  Step 2: infer_spike.py (SNN, all channels)             │
+│       ▼                                                          │
+│  spikeB + spikeW                                                 │
+│       │  Step 3: overlay_spike.py (MPI, 4 directions)           │
+│       ▼                                                          │
+│  overlay images                                                  │
+│       │  Step 3': eval_arfid_overlay.py                         │
+│       ▼                                                          │
+│  channel_ranking.csv  ──►  select Top-K channels                │
+└─────────────────────────────────────────────────────────────────┘
+                               │
+                   --channels "ch1,ch2,..."
+                               │
+┌─────────────────────────────────────────────────────────────────┐
+│  PHASE 2: Training Data Preparation    preprocess.py            │
+│                                                                  │
+│  data/celebA_grayscale/                                          │
+│       │  Step 4: infer_spike.py (Top-K channels only)           │
+│       │  Step 5: overlay_spike.py (MPI)                         │
+│       │  Step 6: prepare_dataset.py (WIDER FACE format)         │
+│       ▼                                                          │
+│  {work_dir}/dataset/                                             │
+└─────────────────────────────────────────────────────────────────┘
+                               │
+┌─────────────────────────────────────────────────────────────────┐
+│  PHASE 3: Train & Detect               train_detect.py          │
+│                                                                  │
+│       │  Step 7a: train.py (RetinaFace)                         │
+│       │  Step 7b: detect.py                                      │
+│       ▼                                                          │
+│  {work_dir}/weights/   {work_dir}/results/                       │
+└─────────────────────────────────────────────────────────────────┘
 ```
 
 ## Setup
@@ -41,127 +59,131 @@ pip install -r requirements.txt
 
 ## Data
 
-Place your data under the `data/` directory (not tracked by git — large files should be stored on HDD):
+Place your data under the `data/` directory (not tracked by git):
 
 ```
 data/
-├── celebA_grayscale/        # Grayscale CelebA face images (input for Steps 4~7)
+├── prepare/                 # Calibration data (Phase 1)
+│   ├── raw/                 # .aedat4 event camera recordings
+│   ├── ref/                 # Reference photo(s) for channel calibration
+│   └── frames/              # Auto-generated event frames (dv.py output)
+│
+├── celebA_grayscale/        # CelebA face images for training (Phase 2)
 │   ├── 000001.jpg
 │   └── ...
-└── eval/                    # Test images for face detection evaluation
+│
+└── eval/                    # Test images for face detection evaluation (Phase 3)
     ├── images_ncaltech/     # N-Caltech event images (required for accuracy metric)
     └── images_<subject>/    # Any additional test directories
 ```
 
 `label.txt` (CelebA face bounding box annotations) should be placed at the project root.
-It is also not tracked by git — download or generate it separately.
 
 ## Project Structure
 
 ```
 SpikingFeatures/
-├── README.md
+├── calibrate.py             # Phase 1: Channel calibration (Steps 1~3')
+├── preprocess.py            # Phase 2: Training data preparation (Steps 4~6)
+├── train_detect.py          # Phase 3: Train & detect (Step 7)
+│
+├── preprocess/              # SNN feature extraction & overlay modules
+│   ├── model.py             # Hybrid SNN model
+│   ├── infer_spike.py       # SNN spikeB/W extraction
+│   ├── overlay_spike.py     # Probabilistic overlay (MPI)
+│   └── dv.py                # .aedat4 -> event frames
+│
+├── evaluation/              # ArtFID channel ranking modules
+│   ├── eval_arfid_overlay.py
+│   ├── inception.py
+│   ├── image_metrics.py
+│   ├── net.py
+│   └── utils.py
+│
+├── retinaface/              # Face detection (RetinaFace)
+│   ├── prepare_dataset.py
+│   ├── train.py
+│   ├── detect.py
+│   ├── data/
+│   ├── models/
+│   ├── layers/
+│   └── utils/
+│
+├── notify_notion.py         # Notion DB experiment status update
+├── label.txt                # CelebA annotations (not tracked)
 ├── requirements.txt
-├── label.txt                        # CelebA face annotation labels
-│
-├── preprocess/                      # SNN feature extraction & overlay
-│   ├── model.py                     # Hybrid SNN model definition
-│   ├── infer_spike.py               # SNN spikeB/W extraction (--no_spike_white)
-│   ├── overlay_spike.py             # spikeB + spikeW probabilistic overlay (MPI)
-│   └── dv.py                        # .aedat4 -> event frames
-│
-├── evaluation/                      # ArtFID channel ranking
-│   ├── eval_arfid_overlay.py        # Overlay-based ArtFID channel ranking
-│   ├── inception.py                 # ArtFID inception model
-│   ├── image_metrics.py             # LPIPS metrics
-│   ├── net.py                       # Network utilities
-│   └── utils.py                     # Checkpoint download utilities
-│
-├── retinaface/                      # Face detection (RetinaFace)
-│   ├── prepare_dataset.py           # Dataset formatting (WIDER FACE format)
-│   ├── train.py                     # Training with W&B + validation
-│   ├── detect.py                    # Batch face detection inference
-│   ├── data/                        # Data loading & config
-│   ├── models/                      # RetinaFace model definition
-│   ├── layers/                      # Prior box, multibox loss
-│   └── utils/                       # Box utils, NMS, timer
-│
-├── run_pipeline.py                  # Steps 4~7 unified pipeline
-├── notify_notion.py                 # Notion DB experiment status update
-│
-└── scripts/                         # Shell script runners
-    ├── run_experiments.sh            # Multi-experiment parallel runner
-    ├── run_top_experiments.sh        # ArtFID top-channel experiments
-    └── run_overlay_ranking.sh        # Multi-param ArtFID ranking
+└── scripts/                 # Legacy shell script runners
 ```
 
-## Channel Calibration (Steps 1~3')
+---
 
-Evaluate which SNN channels produce overlays most similar to real event frames.
+## Phase 1: Channel Calibration
 
-### Multi-parameter grid search
+Find which SNN channels produce spike overlays most visually similar to real event frames.
 
 ```bash
-chmod +x scripts/run_overlay_ranking.sh
-CUDA_VISIBLE_DEVICES=0 ./scripts/run_overlay_ranking.sh
+python calibrate.py \
+    --model vgg16_bn --T 8 --thresh 1.5 --tau 2.0 \
+    --prepare_dir ./data/prepare \
+    --work_dir ./calibration/vgg16_T8
+
+# Skip event frame generation if frames/ already exists
+python calibrate.py ... --skip frames
+
+# Skip to ArtFID ranking only
+python calibrate.py ... --skip frames infer overlay
 ```
 
-### Single parameter run
+**Output:** `./calibration/vgg16_T8/channel_ranking.csv`
 
-```bash
-cd preprocess
-
-# Step 2: spikeW (default)
-python infer_spike.py \
-    --model vgg16_bn --node LIF --T 8 --thresh 1.5 --tau 2.0 \
-    --data_dir <reference_photo_dir> --out_dir <spike_out_dir>
-
-# Step 2: spikeB
-python infer_spike.py \
-    --model vgg16_bn --node LIF --T 8 --thresh 1.5 --tau 2.0 \
-    --data_dir <reference_photo_dir> --out_dir <spike_out_dir> \
-    --no_spike_white
-
-# Step 3: overlay
-python overlay_spike.py \
-    --dir_b <spikeB_dir> --dir_w <spikeW_dir> \
-    --output <overlay_dir> --shift 5 --noise 0.02
-
-# Step 3': ArtFID ranking
-cd ../evaluation
-python eval_arfid_overlay.py \
-    --overlay_dir <overlay_dir> \
-    --sty <event_frame_dir> \
-    --cnt <reference_photo_dir> \
-    --k 5 --device cuda \
-    --output_csv ./csv/overlay_ranking.csv \
-    --tag "vgg16_bn_LIF_T8_thresh1.5_tau2.0"
+```
+Rank,Channel,ArtFID_avg,FID_avg,LPIPS_avg
+1,ch_028,12.34,8.21,0.41
+2,ch_018,13.10,9.05,0.43
+...
 ```
 
-## CelebA Training Pipeline (Steps 4~7)
+Use the top channels as `--channels` input to Phase 2.
 
-### Single experiment
+---
+
+## Phase 2: Training Data Preparation
+
+Run SNN inference on the full CelebA dataset using the selected channels, generate overlay images, and format into RetinaFace training format.
 
 ```bash
-CUDA_VISIBLE_DEVICES=0 python run_pipeline.py \
-    --model vgg16_bn \
+CUDA_VISIBLE_DEVICES=0 python preprocess.py \
+    --model vgg16_bn --channels "28,18" \
+    --T 8 --thresh 1.5 --tau 2.0 \
     --data_dir ./data/celebA_grayscale \
     --label ./label.txt \
-    --test_dir ./retinaface/data/jw \
-    --channels "28" \
-    --T 8 --thresh 1.5 --tau 2.0 \
-    --shift 5 --noise 0.02 \
-    --max_epoch 300 --lr 1e-3 --train_batch_size 160 \
-    --network mobile0.25 \
     --work_dir ./experiments/vgg16_ch28
+
+# Skip steps already done
+python preprocess.py ... --skip infer overlay   # run prepare only
 ```
 
-### Multi-experiment (2-GPU parallel)
+**Output:** `./experiments/vgg16_ch28/dataset/`
+
+---
+
+## Phase 3: Train & Detect
+
+Train RetinaFace on the prepared dataset and run face detection evaluation.
 
 ```bash
-chmod +x scripts/run_top_experiments.sh
-./scripts/run_top_experiments.sh
+CUDA_VISIBLE_DEVICES=0 python train_detect.py \
+    --work_dir ./experiments/vgg16_ch28 \
+    --test_dir ./data/eval \
+    --wandb_run_name vgg16_ch28
+
+# Skip training, run detection only
+python train_detect.py ... --skip train
 ```
+
+**Output:** `./experiments/vgg16_ch28/weights/` and `./experiments/vgg16_ch28/results/`
+
+---
 
 ## Key Parameters
 
@@ -169,28 +191,25 @@ chmod +x scripts/run_top_experiments.sh
 
 | Parameter | Role | Default |
 |-----------|------|---------|
-| `--T` | Time steps (higher = finer detail, slower) | `8` |
-| `--thresh` | Firing threshold (low = noisy, high = silent) | `1.5` |
-| `--tau` | Membrane decay constant (must be > 1.0) | `2.0` |
+| `--T` | Time steps | `8` |
+| `--thresh` | Firing threshold | `1.5` |
+| `--tau` | Membrane decay constant (> 1.0) | `2.0` |
 
 ### MPI (Overlay)
 
 | Parameter | Role | Default |
 |-----------|------|---------|
-| `--shift` | Spike shift pixels | `5` |
+| `--shift` | Spike shift in pixels | `5` |
 | `--noise` | Salt & pepper noise ratio (r) | `0.02` |
-| `--steepness` | Direction probability sigmoid slope (k) | `5.0` |
+| `--steepness` | Sigmoid steepness (k) | `5.0` |
 
-### run_pipeline.py
+### Training
 
-| Parameter | Description | Default |
-|-----------|-------------|---------|
-| `--model` | timm backbone model | `vgg16_bn` |
-| `--channels` | Channel numbers (comma-separated) | `"18,28"` |
-| `--skip` | Steps to skip (`infer overlay prepare train eval`) | - |
-| `--spike_mode` | Training image source (`overlay` / `spikeB` / `spikeW`) | `overlay` |
-| `--work_dir` | Experiment output directory | `./pipeline_output` |
+| Parameter | Role | Default |
+|-----------|------|---------|
 | `--max_epoch` | Training epochs | `300` |
-| `--train_batch_size` | Training batch size | `160` |
+| `--train_batch_size` | Batch size | `160` |
 | `--lr` | Initial learning rate | `1e-3` |
-| `--network` | RetinaFace backbone (`mobile0.25` / `resnet50`) | `mobile0.25` |
+| `--momentum` | SGD momentum | `0.9` |
+| `--gamma` | LR decay gamma | `0.1` |
+| `--network` | RetinaFace backbone | `mobile0.25` |

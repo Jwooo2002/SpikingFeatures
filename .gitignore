@@ -17,6 +17,9 @@ env/
 # Data (large files - store on HDD, not tracked)
 data/*
 !data/.gitkeep
+!data/prepare/
+data/prepare/*
+!data/prepare/.gitkeep
 weights/
 experiments/
 
