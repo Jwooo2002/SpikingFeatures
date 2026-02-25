@@ -16,7 +16,7 @@ GPU_IDS=(0 1)
 SEED=42
 DATA_DIR="$PROJECT_DIR/data/celebA_grayscale"
 LABEL="$PROJECT_DIR/data/label.txt"
-TEST_DIR="$PROJECT_DIR/data/jw"
+TEST_DIR="$PROJECT_DIR/data/eval"
 OUTPUT_ROOT="/mnt/sda2/data/deepfeature/$(date +%Y-%m-%d)"
 
 # ======================== 실험 정의 ========================

@@ -5,7 +5,7 @@ Usage:
     CUDA_VISIBLE_DEVICES=0 python run_pipeline.py \
         --data_dir ./preprocess/celebA_grayscale \
         --label ./label.txt \
-        --test_dir ./retinaface/data/jw \
+        --test_dir ./data/eval \
         --channels "18,28" \
         --max_epoch 500
 

@@ -1,6 +1,6 @@
 """
 Batch Detection Script
-- Run detection across all image directories under data/jw/ for each trained model
+- Run detection across all image directories under data/eval/ for each trained model
 - Output: results_batch/{model_name}/{dir_name}/{image}.jpg
 """
 from __future__ import print_function
@@ -23,7 +23,7 @@ MODEL_CONFIGS = [
     {"name": "default", "weight": "./weights/mobilenet0.25_Final.pth"},
 ]
 
-TEST_IMAGE_ROOT = "./data/jw"
+TEST_IMAGE_ROOT = "./data/eval"
 OUTPUT_ROOT = "./results"
 # ==================================================
 

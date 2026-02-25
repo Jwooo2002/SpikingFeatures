@@ -18,7 +18,7 @@
 GPU_IDS=(0 1)
 DATA_DIR="./preprocess/celebA_grayscale"
 LABEL="./label.txt"
-TEST_DIR="./retinaface/data/jw"
+TEST_DIR="./retinaface/data/eval"
 OUTPUT_ROOT="./experiments"
 
 # 포맷: "이름|model|channels|T|thresh|tau|shift|noise|epoch|lr|batch|network"
