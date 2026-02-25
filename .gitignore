@@ -1,0 +1,63 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Virtual environments
+venv/
+env/
+.env/
+
+# Data (large files - store on HDD)
+data/
+weights/
+experiments/
+
+# Model weights
+*.pth
+*.pt
+*.bin
+*.onnx
+*.pkl
+
+# Images / results
+*.jpg
+*.jpeg
+*.png
+*.bmp
+*.gif
+*.tiff
+
+# Jupyter
+.ipynb_checkpoints/
+*.ipynb
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# wandb
+wandb/
+*.wandb
+
+# Logs
+*.log
+logs/
+
+# CSV results (keep manually curated ones)
+evaluation/*.csv
+
+# Label files (generated)
+label.txt
