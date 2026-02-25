@@ -1,7 +1,7 @@
 """
 Batch Detection Script
-- 4개 trained model x data/jw/ 내 모든 이미지 디렉토리 조합으로 detect
-- 결과: results_batch/{model_name}/{dir_name}/{image}.jpg
+- Run detection across all image directories under data/jw/ for each trained model
+- Output: results_batch/{model_name}/{dir_name}/{image}.jpg
 """
 from __future__ import print_function
 import os
@@ -38,7 +38,7 @@ def get_args():
     parser.add_argument('--keep_top_k', default=750, type=int, help='keep_top_k')
     parser.add_argument('--vis_thres', default=0.6, type=float, help='visualization_threshold')
     parser.add_argument('--no_landmarks', action='store_true', default=False,
-                        help='눈/코/입 랜드마크 점 미표시 (bbox만 그림)')
+                        help='Skip drawing landmark points (bbox only)')
     return parser.parse_args()
 
 
@@ -77,7 +77,7 @@ def load_model(model, pretrained_path, load_to_cpu):
 
 
 def detect_single_image(net, img_raw, cfg, device, args, draw_landmarks=True):
-    """단일 이미지에 대해 detection 수행, bbox/landmark가 그려진 이미지 반환"""
+    """Run detection on a single image; returns the annotated image and face count."""
     resize = 1
     img = np.float32(img_raw)
     im_height, im_width, _ = img.shape
@@ -130,7 +130,7 @@ def detect_single_image(net, img_raw, cfg, device, args, draw_landmarks=True):
 
     dets = np.concatenate((dets, landms_decoded), axis=1)
 
-    # confidence 가장 높은 1개만 유지
+    # Keep only the single highest-confidence detection
     if len(dets) > 0:
         best_idx = np.argmax(dets[:, 4])
         dets = dets[best_idx:best_idx+1, :]
@@ -219,7 +219,7 @@ def run_detection(weight_path, test_dir, output_dir, network='mobile0.25',
 
     if subdirs:
         # Process each subdirectory
-        print(f"[*] 테스트 디렉토리 {len(subdirs)}개: {subdirs}")
+        print(f"[*] {len(subdirs)} test subdirectories: {subdirs}")
         for dir_name in subdirs:
             dir_path = os.path.join(test_dir, dir_name)
             r = _detect_directory(net, cfg, device, det_args, dir_path,
@@ -247,7 +247,7 @@ def _detect_directory(net, cfg, device, args, image_dir, out_dir, draw_landmarks
     image_files = [f for f in image_files if f.lower().endswith(('.png', '.jpg', '.jpeg', '.bmp'))]
 
     if not image_files:
-        print(f"  [{os.path.basename(image_dir)}] 이미지 없음, skip")
+        print(f"  [{os.path.basename(image_dir)}] No images found, skipping")
         return None
 
     os.makedirs(out_dir, exist_ok=True)
@@ -279,26 +279,26 @@ if __name__ == '__main__':
     device = torch.device("cpu" if args.cpu else "cuda")
     cudnn.benchmark = True
 
-    # 테스트 이미지 디렉토리 목록 (images_* 만)
+    # Collect test subdirectories matching images_* pattern
     test_dirs = sorted([
         d for d in os.listdir(TEST_IMAGE_ROOT)
         if os.path.isdir(os.path.join(TEST_IMAGE_ROOT, d)) and d.startswith("images_")
     ])
-    print(f"[*] 테스트 디렉토리 {len(test_dirs)}개: {test_dirs}")
+    print(f"[*] {len(test_dirs)} test directories: {test_dirs}")
 
     for model_cfg in MODEL_CONFIGS:
         model_name = model_cfg["name"]
         weight_path = model_cfg["weight"]
 
         if not os.path.exists(weight_path):
-            print(f"\n[SKIP] {model_name}: weight 파일 없음 ({weight_path})")
+            print(f"\n[SKIP] {model_name}: weight file not found ({weight_path})")
             continue
 
         print(f"\n{'='*60}")
         print(f"[MODEL] {model_name}")
         print(f"{'='*60}")
 
-        # 모델 로드
+        # Load model
         net = RetinaFace(cfg=cfg, phase='test')
         net = load_model(net, weight_path, args.cpu)
         net.eval()
@@ -310,10 +310,10 @@ if __name__ == '__main__':
             image_files = [f for f in image_files if f.lower().endswith(('.png', '.jpg', '.jpeg', '.bmp'))]
 
             if not image_files:
-                print(f"  [{dir_name}] 이미지 없음, skip")
+                print(f"  [{dir_name}] No images found, skipping")
                 continue
 
-            # 출력 폴더
+            # Output directory
             out_dir = os.path.join(OUTPUT_ROOT, model_name, dir_name)
             os.makedirs(out_dir, exist_ok=True)
 
@@ -332,8 +332,8 @@ if __name__ == '__main__':
 
             print(f"  [{dir_name}] {len(image_files)} images → {total_faces} faces detected → {out_dir}")
 
-        # 메모리 해제
+        # Free GPU memory
         del net
         torch.cuda.empty_cache()
 
-    print(f"\n[DONE] 결과: {OUTPUT_ROOT}/")
+    print(f"\n[DONE] Results saved to: {OUTPUT_ROOT}/")

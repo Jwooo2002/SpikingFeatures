@@ -80,7 +80,7 @@ def parse_args():
     parser.add_argument('--model', default='vgg16_bn', help='timm model name')
     parser.add_argument('--node', default='LIF', choices=['LIF', 'PLIF'], help='Neuron type')
     parser.add_argument('--T', type=int, default=8, help='Time steps')
-    parser.add_argument('--thresh', type=float, default=0.5, help='Voltage threshold')
+    parser.add_argument('--thresh', type=float, default=1.5, help='Voltage threshold')
     parser.add_argument('--tau', type=float, default=2.0, help='Time constant')
     parser.add_argument('--channels', type=str, default="18,28", help='Channel numbers (comma-separated)')
     parser.add_argument('--data_dir', required=True, help='Input image directory (e.g. CelebA)')
@@ -91,7 +91,7 @@ def parse_args():
     # Step 2: Overlay
     parser.add_argument('--shift', type=int, default=5, help='Shift amount in pixels')
     parser.add_argument('--steepness', type=float, default=5.0, help='Sigmoid steepness')
-    parser.add_argument('--noise', type=float, default=0.02, help='Salt & pepper noise ratio')
+    parser.add_argument('--noise', type=float, default=0.02, help='Salt & pepper noise ratio (r)')
 
     # Step 3: Data prepare
     parser.add_argument('--label', required=True, help='Path to label.txt')
@@ -109,7 +109,7 @@ def parse_args():
     parser.add_argument('--test_dir', required=True, help='Test image directory for detection')
     parser.add_argument('--vis_thres', type=float, default=0.6, help='Visualization threshold')
     parser.add_argument('--use_final', action='store_true', default=False,
-                        help='Best 대신 Final weight 사용')
+                        help='Use final weight instead of best')
 
     # Global
     parser.add_argument('--seed', type=int, default=42, help='Random seed for reproducibility')
@@ -119,12 +119,12 @@ def parse_args():
                         choices=['infer', 'overlay', 'prepare', 'train', 'eval'],
                         help='Steps to skip')
     parser.add_argument('--no_landmarks', action='store_true', default=False,
-                        help='Detection 결과에 눈/코/입 랜드마크 점 미표시')
+                        help='Do not draw landmark points (eyes/nose/mouth) on detection results')
     parser.add_argument('--spike_mode', default='overlay',
                         choices=['overlay', 'spikeB', 'spikeW', 'raw'],
-                        help='학습 이미지 소스: overlay(기본) / spikeB / spikeW / raw(SNN 이전 conv feature)')
+                        help='Training image source: overlay (default) / spikeB / spikeW / raw (conv features before SNN)')
     parser.add_argument('--prepare_src_dir', default=None,
-                        help='prepare 단계 소스 디렉토리 명시적 지정 (지정 시 spike_mode 자동계산 무시)')
+                        help='Explicitly set prepare step source directory (overrides auto-computed spike_mode path)')
 
     return parser.parse_args()
 
@@ -134,9 +134,9 @@ def parse_args():
 # ==============================================================================
 def step_infer(args, dir_b, dir_w, dir_raw):
     """Step 1: SNN Feature Extraction
-    - overlay  : spikeB + spikeW 모두 생성
-    - spikeB   : spikeB만 생성
-    - spikeW   : spikeW만 생성
+    - overlay  : generate both spikeB and spikeW
+    - spikeB   : generate spikeB only
+    - spikeW   : generate spikeW only
     """
     print("\n" + "=" * 60)
     print("[STEP 1/5] SNN Feature Extraction")
@@ -372,7 +372,7 @@ def main():
     weights_dir = os.path.abspath(args.weights_dir) if args.weights_dir else os.path.join(work_dir, "weights")
     results_dir = os.path.join(work_dir, "results")
 
-    # prepare 소스 디렉토리 결정
+    # Determine prepare source directory
     if args.prepare_src_dir:
         prepare_src_dir = os.path.abspath(args.prepare_src_dir)
     else:
@@ -396,12 +396,12 @@ def main():
         else:
             print("\n[SKIP] Step 1: SNN Feature Extraction")
 
-        # Step 2: Overlay + cleanup  (spike_mode != overlay 이면 강제 스킵 — spike dir 삭제 방지)
+        # Step 2: Overlay + cleanup (forced skip when spike_mode != overlay to preserve spike dirs)
         if args.spike_mode == 'overlay' and 'overlay' not in args.skip:
             step_overlay(args, dir_b, dir_w, overlay_dir)
         else:
             if args.spike_mode != 'overlay':
-                print(f"\n[SKIP] Step 2: Overlay (spike_mode={args.spike_mode}, spike dirs 보존)")
+                print(f"\n[SKIP] Step 2: Overlay (spike_mode={args.spike_mode}, preserving spike dirs)")
             else:
                 print("\n[SKIP] Step 2: Overlay")
 

@@ -1,13 +1,10 @@
 """
 eval_arfid_overlay.py
 
-Overlay 이미지를 채널별로 그룹핑하여 ArtFID 랭킹을 계산합니다.
+Compute per-channel ArtFID ranking from overlay images.
 
-기존 파이프라인 (Step 3):
-  raw spike channel image → ArtFID vs event frame → Top-K channel
-
-새 파이프라인 (Step 3'):
-  overlay images (per channel, 4 directions) → ArtFID 평균 vs event frame → Top-K channel
+Pipeline step 3':
+  overlay images (per channel, 4 directions) -> average ArtFID vs event frame -> Top-K channels
 
 Usage:
     python eval_arfid_overlay.py \
@@ -42,13 +39,13 @@ CKPT_URL = 'https://huggingface.co/matthias-wright/art_inception/resolve/main/ar
 
 DIRECTIONS = ['right', 'left', 'down', 'up']
 
-# 채널 파싱 패턴: 파일명에서 ch_XXX 와 direction 추출
-# 예: 01_ch_000_right.png -> ch_idx='000', direction='right'
+# Channel parsing pattern: extract ch_XXX and direction from filename
+# e.g. 01_ch_000_right.png -> ch_idx='000', direction='right'
 CH_PATTERN = re.compile(r'_ch_(\d+)_(right|left|up|down)')
 
 
 # ==========================================
-# ArtFID 핵심 함수 (eval_arfid_multi_dir.py에서 재사용)
+# Core ArtFID functions
 # ==========================================
 
 class ImagePathDataset(torch.utils.data.Dataset):
@@ -103,7 +100,7 @@ def get_image_paths(path):
 
 def compute_art_fid_single(img_path, path_to_style, path_to_content,
                             inception_model, lpips_metric, device, tmp_tar, tmp_cnt):
-    """단일 이미지에 대해 ArtFID, FID, LPIPS를 계산합니다."""
+    """Compute ArtFID, FID, and LPIPS for a single image."""
     for d in [tmp_tar, tmp_cnt]:
         if os.path.exists(d):
             shutil.rmtree(d)
@@ -115,7 +112,7 @@ def compute_art_fid_single(img_path, path_to_style, path_to_content,
         raise FileNotFoundError(f"No content image found in {path_to_content}")
     shutil.copy(content_images[0], tmp_cnt)
 
-    # FID (Style 분포 비교)
+    # FID (style distribution comparison)
     act_tar = get_activations(get_image_paths(tmp_tar), inception_model, batch_size=1, device=device)
     act_sty = get_activations(get_image_paths(path_to_style), inception_model, batch_size=1, device=device)
 
@@ -123,7 +120,7 @@ def compute_art_fid_single(img_path, path_to_style, path_to_content,
     mu_sty, sigma_sty = np.mean(act_sty, 0), np.cov(act_sty, rowvar=False)
     fid_val = compute_frechet_distance(mu_tar, sigma_tar, mu_sty, sigma_sty)
 
-    # LPIPS (Content 구조 비교)
+    # LPIPS (content structure comparison)
     img_tar = ImagePathDataset(
         get_image_paths(tmp_tar),
         transforms=Compose([Resize((512, 512)), ToTensor()])
@@ -139,12 +136,12 @@ def compute_art_fid_single(img_path, path_to_style, path_to_content,
 
 
 # ==========================================
-# 채널 그룹핑
+# Channel grouping
 # ==========================================
 
 def group_images_by_channel(overlay_dir):
     """
-    overlay_dir 내 이미지를 채널 인덱스별로 그룹핑합니다.
+    Group images in overlay_dir by channel index.
 
     Returns:
         dict: { '000': {'right': path, 'left': path, ...}, '001': {...}, ... }
@@ -160,53 +157,53 @@ def group_images_by_channel(overlay_dir):
         fname = os.path.basename(fpath)
         match = CH_PATTERN.search(fname)
         if match:
-            ch_idx = match.group(1)   # e.g. '000'
-            direction = match.group(2) # e.g. 'right'
+            ch_idx = match.group(1)    # e.g. '000'
+            direction = match.group(2)  # e.g. 'right'
             channel_groups[ch_idx][direction] = fpath
         else:
             unmatched.append(fname)
 
     if unmatched:
-        print(f"[!] 패턴 불일치 파일 {len(unmatched)}개 무시됨: {unmatched[:5]}...")
+        print(f"[!] {len(unmatched)} files did not match pattern (skipped): {unmatched[:5]}...")
 
     return dict(sorted(channel_groups.items()))
 
 
 # ==========================================
-# 메인 실행부
+# Main execution
 # ==========================================
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Overlay 이미지 채널별 ArtFID 랭킹 (4방향 평균)"
+        description="Per-channel ArtFID ranking from overlay images (averaged over 4 directions)"
     )
     parser.add_argument('--overlay_dir', type=str, required=True,
-                        help='overlay_spike.py 출력 디렉토리 (ch_XXX_direction.png 파일들)')
+                        help='Output directory of overlay_spike.py (files named ch_XXX_direction.png)')
     parser.add_argument('--sty', type=str, required=True,
-                        help='이벤트 프레임 이미지 디렉토리 (스타일 기준)')
+                        help='Event frame image directory (style reference)')
     parser.add_argument('--cnt', type=str, required=True,
-                        help='원본 사진 이미지 디렉토리 (콘텐츠 기준)')
+                        help='Original photo directory (content reference)')
     parser.add_argument('--k', type=int, default=5,
-                        help='상위 K개 채널 출력 (기본: 5)')
+                        help='Number of top-K channels to report (default: 5)')
     parser.add_argument('--device', type=str, default='cuda',
-                        help='연산 장치 (cuda / cpu)')
+                        help='Compute device (cuda / cpu)')
     parser.add_argument('--tar_tmp', type=str, default='../output_overlay_tmp',
-                        help='임시 타겟 디렉토리')
+                        help='Temporary target directory')
     parser.add_argument('--cnt_tmp', type=str, default='../cnt_overlay_tmp',
-                        help='임시 콘텐츠 디렉토리')
+                        help='Temporary content directory')
     parser.add_argument('--tag', type=str, default=None,
-                        help='CSV 파일명에 붙을 태그 (예: efficientnet_b0_LIF_T8_thresh1.5_tau2.0)')
+                        help='Tag appended to CSV filename (e.g. efficientnet_b0_LIF_T8_thresh1.5_tau2.0)')
     parser.add_argument('--output_csv', type=str, default=None,
-                        help='모든 콤보 결과를 누적할 단일 CSV 경로. 지정 시 --tag를 Model 컬럼으로 기록하고 append.')
+                        help='Single CSV path to accumulate all results. If set, --tag is recorded as Model column.')
     args = parser.parse_args()
 
     device = args.device
     if device.startswith('cuda') and not torch.cuda.is_available():
-        print("[!] CUDA 불가. CPU로 전환합니다.")
+        print("[!] CUDA unavailable. Falling back to CPU.")
         device = 'cpu'
 
-    # --- 모델 로드 ---
-    print("[*] ArtFID 모델 로드 중...")
+    # --- Load models ---
+    print("[*] Loading ArtFID model...")
     ckpt_file = utils.download(CKPT_URL)
     inception_model = inception.Inception3().to(device)
     inception_model.load_state_dict(torch.load(ckpt_file, map_location=device), strict=False)
@@ -214,27 +211,27 @@ def main():
 
     lpips_metric = image_metrics.LPIPS().to(device)
 
-    # --- 채널 그룹핑 ---
-    print(f"[*] overlay 디렉토리 스캔: {args.overlay_dir}")
+    # --- Channel grouping ---
+    print(f"[*] Scanning overlay directory: {args.overlay_dir}")
     channel_groups = group_images_by_channel(args.overlay_dir)
 
     if not channel_groups:
-        print("[!] 채널 이미지를 찾을 수 없습니다. --overlay_dir 경로와 파일명 패턴을 확인하세요.")
-        print("    예상 파일명 형식: {prefix}_ch_{idx}_{direction}.png")
+        print("[!] No channel images found. Check --overlay_dir path and filename pattern.")
+        print("    Expected filename format: {prefix}_ch_{idx}_{direction}.png")
         return
 
-    print(f"[*] 총 {len(channel_groups)}개 채널 발견")
+    print(f"[*] Found {len(channel_groups)} channels")
 
-    # --- 채널별 ArtFID 계산 ---
+    # --- Per-channel ArtFID computation ---
     all_results = []
 
-    for ch_idx, direction_map in tqdm(channel_groups.items(), desc="채널 평가 중"):
+    for ch_idx, direction_map in tqdm(channel_groups.items(), desc="Evaluating channels"):
         found_directions = list(direction_map.keys())
         scores = {'ArtFID': [], 'FID': [], 'LPIPS': []}
 
         for direction in DIRECTIONS:
             if direction not in direction_map:
-                print(f"    [!] ch_{ch_idx}: '{direction}' 방향 이미지 없음 (건너뜀)")
+                print(f"    [!] ch_{ch_idx}: '{direction}' direction image missing (skipped)")
                 continue
 
             img_path = direction_map[direction]
@@ -253,10 +250,10 @@ def main():
                 scores['FID'].append(fid)
                 scores['LPIPS'].append(lpips)
             except Exception as e:
-                print(f"    [!] ch_{ch_idx} / {direction}: 오류 발생 - {e}")
+                print(f"    [!] ch_{ch_idx} / {direction}: error - {e}")
 
         if not scores['ArtFID']:
-            print(f"    [!] ch_{ch_idx}: 유효한 점수 없음. 건너뜁니다.")
+            print(f"    [!] ch_{ch_idx}: no valid scores. Skipping.")
             continue
 
         avg_artfid = float(np.mean(scores['ArtFID']))
@@ -271,23 +268,23 @@ def main():
             'LPIPS_avg': round(avg_lpips, 4),
         })
 
-    # --- 정렬 및 출력 ---
+    # --- Sort and display ---
     all_results.sort(key=lambda x: x['ArtFID_avg'])
 
-    print(f"\n[★] Top-{min(args.k, len(all_results))} 채널 (ArtFID 낮을수록 좋음):")
+    print(f"\n[*] Top-{min(args.k, len(all_results))} channels (lower ArtFID is better):")
     for rank, res in enumerate(all_results[:args.k], start=1):
         print(f"  Rank {rank}: {res['Channel']} | ArtFID={res['ArtFID_avg']:.4f} | "
               f"FID={res['FID_avg']:.4f} | LPIPS={res['LPIPS_avg']:.4f}")
 
-    # Rank 컬럼 추가
+    # Add Rank column
     for rank, res in enumerate(all_results, start=1):
         res['Rank'] = rank
 
-    # --- CSV 저장 ---
+    # --- Save CSV ---
     top_k_results = all_results[:args.k]
 
     if args.output_csv:
-        # 단일 CSV에 append 모드로 누적
+        # Accumulate in a single CSV (append mode)
         output_csv = args.output_csv
         os.makedirs(os.path.dirname(os.path.abspath(output_csv)), exist_ok=True)
         write_header = not os.path.exists(output_csv)
@@ -307,9 +304,9 @@ def main():
                     'FID_avg': r['FID_avg'],
                     'LPIPS_avg': r['LPIPS_avg'],
                 })
-        print(f"\n[★] CSV append 완료: {output_csv}")
+        print(f"\n[*] CSV appended: {output_csv}")
     else:
-        # 기존 방식: 콤보별 개별 CSV
+        # Per-combo individual CSV
         script_dir = os.path.dirname(os.path.abspath(__file__))
         csv_dir = os.path.join(script_dir, 'csv')
         os.makedirs(csv_dir, exist_ok=True)
@@ -324,11 +321,11 @@ def main():
 
         df = pd.DataFrame(top_k_results, columns=['Rank', 'Channel', 'Directions', 'ArtFID_avg', 'FID_avg', 'LPIPS_avg'])
         df.to_csv(output_csv, index=False, encoding='utf-8-sig')
-        print(f"\n[★] CSV 저장 완료: {output_csv}")
+        print(f"\n[*] CSV saved: {output_csv}")
 
-    print(f"    Top-{args.k} 채널: {[r['Channel'] for r in top_k_results]}")
+    print(f"    Top-{args.k} channels: {[r['Channel'] for r in top_k_results]}")
 
-    # --- 정리 ---
+    # --- Cleanup ---
     for d in [args.tar_tmp, args.cnt_tmp]:
         if os.path.exists(d):
             shutil.rmtree(d)

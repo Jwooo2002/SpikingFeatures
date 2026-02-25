@@ -9,14 +9,14 @@ from torchvision import transforms
 from spikingjelly.activation_based import functional
 from model import HybridInferenceModel
 
-# 스크립트 위치 기준 경로 설정 (PyCharm Run에서도 동작)
+# Set base path relative to script location
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 
-# 배경/스파이크 색상 상수
+# Background / spike color constant
 BG_GRAY = 192
 
 
-# --- 데이터 로딩 최적화를 위한 Dataset 클래스 ---
+# --- Dataset class for optimized data loading ---
 class ImageDataset(torch.utils.data.Dataset):
     def __init__(self, image_files, transform):
         self.image_files = image_files
@@ -32,18 +32,18 @@ class ImageDataset(torch.utils.data.Dataset):
             original_size = img.size
             transformed_img = self.transform(img)
             filename = os.path.splitext(os.path.basename(img_path))[0]
-            # 변환된 이미지, 파일명, 원본 크기를 반환
+            # Return transformed image, filename, and original size
             return transformed_img, filename, original_size
         except Exception as e:
             print(f"\n[!] Image loading error {img_path}: {e}")
-            # 오류 발생 시 None을 반환하여 collate_fn에서 처리
+            # Return None on error; handled by collate_fn
             return None, None, None
 
 
 def collate_fn(batch):
     """
-    DataLoader를 위한 커스텀 collate 함수.
-    - None 항목 (이미지 로딩 실패)을 필터링합니다.
+    Custom collate function for DataLoader.
+    Filters out None entries from failed image loads.
     """
     # Filter out None entries
     batch = [b for b in batch if b[0] is not None]
@@ -56,22 +56,22 @@ def collate_fn(batch):
     return images, filenames, original_sizes
 
 
-# --- 저장 함수들 ---
+# --- Save functions ---
 def save_spike_images(out_spikes, output_dir, filename, channels=None,
                       original_size=None, spike_white=False):
     """
-    SNN 출력을 이미지로 저장 (단순 구조: output_dir/{filename}_ch_{i:03d}.png)
+    Save SNN output as images (flat structure: output_dir/{filename}_ch_{i:03d}.png).
 
-    배경(0) → 회색(192)
-    spike(1) → 검정(0) (기본) 또는 흰색(255) (spike_white=True)
+    background(0) -> gray(192)
+    spike(1) -> black(0) (default) or white(255) (spike_white=True)
 
     Args:
-        original_size: (width, height) 튜플. 지정 시 해당 크기로 resize
-        spike_white: True면 spike를 흰색(255)으로, False면 검정(0)으로
+        original_size: (width, height) tuple. If given, resize output to this size.
+        spike_white: If True, spike color is white(255); else black(0).
     """
     os.makedirs(output_dir, exist_ok=True)
 
-    # out_spikes는 (T, 1, C, H, W) 형태를 가정
+    # out_spikes is assumed to have shape (T, 1, C, H, W)
     spikes = out_spikes[:, 0, :, :, :].cpu()
     accumulated = spikes.sum(dim=0).numpy()
 
@@ -81,7 +81,7 @@ def save_spike_images(out_spikes, output_dir, filename, channels=None,
 
     for i in target_channels:
         if i >= accumulated.shape[0]:
-            print(f"    [!] 채널 {i}은(는) 범위를 벗어남 (최대: {accumulated.shape[0] - 1})")
+            print(f"    [!] Channel {i} is out of range (max: {accumulated.shape[0] - 1})")
             continue
 
         fired = accumulated[i] > 0
@@ -90,7 +90,7 @@ def save_spike_images(out_spikes, output_dir, filename, channels=None,
 
         pil_img = Image.fromarray(img_arr)
 
-        # 원본 크기로 resize
+        # Resize to original size
         if original_size is not None:
             pil_img = pil_img.resize(original_size, Image.NEAREST)
 
@@ -100,11 +100,11 @@ def save_spike_images(out_spikes, output_dir, filename, channels=None,
 
 def save_raw_features(feat, output_dir, filename, channels=None, original_size=None):
     """
-    Conv+BN feature map을 grayscale 이미지로 저장 (채널별 min-max 정규화)
+    Save Conv+BN feature map as grayscale image (per-channel min-max normalization).
 
     Args:
         feat: (C, H, W) numpy array (float)
-        original_size: (width, height) 튜플. 지정 시 resize
+        original_size: (width, height) tuple. If given, resize output.
     """
     os.makedirs(output_dir, exist_ok=True)
 
@@ -112,7 +112,7 @@ def save_raw_features(feat, output_dir, filename, channels=None, original_size=N
 
     for i in target_channels:
         if i >= feat.shape[0]:
-            print(f"    [!] 채널 {i}은(는) 범위를 벗어남 (최대: {feat.shape[0] - 1})")
+            print(f"    [!] Channel {i} is out of range (max: {feat.shape[0] - 1})")
             continue
 
         ch = feat[i]
@@ -131,75 +131,72 @@ def save_raw_features(feat, output_dir, filename, channels=None, original_size=N
         pil_img.save(save_path)
 
 
-# --- 메인 실행부 ---
+# --- Main execution ---
 def get_args():
     """
-        1. --T (Time Steps, 시간 차원)
-           : 정지된 이미지(Static)를 몇 번의 시간(Time) 동안 SNN에 흘려보낼지 결정.
-           - T가 클수록: 정보 표현력 증가 (섬세함), 하지만 연산량/시간 증가.
-           - T가 작을수록: 빠르지만 정보 손실 가능성 있음.
-           - 추천: 보통 4 ~ 8 사이를 많이 사용. (T=1이면 사실상 SNN 효과 없음)
+    SNN inference parameters:
 
-        2. --thresh (v_threshold, 발화 역치)
-           : 입력값이 이 값을 넘어야 스파이크(1)를 쏩니다.
-           - 너무 낮음 (예: 0.1): 개나 소나 다 발화함 -> 노이즈만 가득함 (White Noise)
-           - 너무 높음 (예: 10.0): 아무도 발화 안 함 -> 정보가 전달 안 됨 (Dead/Silence)
-           - 꿀팁: Conv 레이어의 출력값 범위에 따라 다르지만, 보통 1.0 전후로 시작해서
-                  결과 로그의 'Firing Rate'가 0.05 ~ 0.3 (5%~30%) 나오게 맞추는 게 베스트.
+        1. --T (Time Steps)
+           : Number of time steps to feed the static image into the SNN.
+           - Higher T: richer representation (finer detail), but slower.
+           - Lower T: faster, but may lose information.
+           - Recommended: 4 ~ 8. (T=1 effectively disables SNN dynamics)
 
-        3. --tau (init_tau, 시상수)
-           : 전압이 시간이 지남에 따라 얼마나 빨리 줄어드는지(Leak) 결정.
-           - 작은 값 (Fast Decay): 과거 정보를 금방 까먹음. 즉각적인 입력에만 반응.
-           - 큰 값 (Slow Decay): 과거의 자극을 오래 기억하고 적분함.
-           - 꿀팁: SpikingJelly에서 2.0은 sigmoid 시상수 함수 기준 적절한 초기값.
-        """
+        2. --thresh (v_threshold, firing threshold)
+           : Minimum membrane potential required to emit a spike (1).
+           - Too low (e.g. 0.1): everything fires -> noisy output (white noise).
+           - Too high (e.g. 10.0): nothing fires -> silent output (dead neurons).
+           - Tip: start around 1.0 and tune so that firing rate is 5%~30%.
+
+        3. --tau (time constant)
+           : Controls how quickly the membrane potential decays (leaks) over time.
+           - Small value (fast decay): forgets past input quickly.
+           - Large value (slow decay): integrates past stimuli over longer periods.
+           - Tip: 2.0 is a reasonable default in SpikingJelly.
+    """
     parser = argparse.ArgumentParser(description="Batch SNN Inference - Gray Background (LIF/PLIF)")
 
-    # timm 라이브러리의 모든 모델 사용 가능 (choices 제한 제거)
-    # 추천: resnet50, efficientnet_b0, convnext_tiny, densenet121, vgg16_bn, inception_v3
-    parser.add_argument('--model', type=str, default='vgg16_bn', help='사용할 모델 (timm 라이브러리)')
+    # All timm models are supported (no choices restriction)
+    # Recommended: resnet50, efficientnet_b0, convnext_tiny, densenet121, vgg16_bn, inception_v3
+    parser.add_argument('--model', type=str, default='vgg16_bn', help='timm model name')
 
-    # [NEW] 노드 타입 선택
+    # Neuron type
     parser.add_argument('--node', type=str, default='LIF', choices=['LIF', 'PLIF'],
-                        help='사용할 뉴런 모델 (LIF 또는 PLIF)')
+                        help='SNN neuron model (LIF or PLIF)')
 
-    # [NEW] GPU ID 설정
+    # GPU ID
     parser.add_argument('--gpu_id', type=int, default=1,
-                        help='사용할 GPU ID (기본값: 0). CUDA를 사용할 수 없는 경우 무시됩니다.')
+                        help='GPU device ID (default: 1). Ignored if CUDA is unavailable.')
 
-    # parser.add_argument('--data_dir', type=str, default='celebA_grayscale', help='입력 이미지 폴더')
-    parser.add_argument('--data_dir', type=str, default='./data', help='입력 이미지 폴더')
-    parser.add_argument('--out_dir', type=str, default='./output', help='결과 저장 루트 폴더')
+    parser.add_argument('--data_dir', type=str, default='./data', help='Input image directory')
+    parser.add_argument('--out_dir', type=str, default='./output', help='Output root directory')
 
-    # SNN 파라미터
-    parser.add_argument('--T', type=int, default=8, help='Time Steps')
-    parser.add_argument('--thresh', type=float, default=0.5, help='V Threshold')
-    parser.add_argument('--tau', type=float, default=2.0, help='Tau')
+    # SNN parameters
+    parser.add_argument('--T', type=int, default=8, help='Time steps')
+    parser.add_argument('--thresh', type=float, default=1.5, help='Firing threshold (v_threshold)')
+    parser.add_argument('--tau', type=float, default=2.0, help='Membrane time constant (tau)')
 
-    # 성능 최적화 파라미터
+    # Performance parameters
     parser.add_argument('--batch_size', type=int, default=32, help='Inference batch size')
     parser.add_argument('--num_workers', type=int, default=4, help='DataLoader worker processes')
 
-    # 선택적 채널 저장
-    # parser.add_argument('--channels', type=str, default="1, 4,14,23,27",
-    # parser.add_argument('--channels', type=str, default="1,4,14",
-    # parser.add_argument('--channels', type=str, default="18, 28",
+    # Optional channel selection (None = save all channels)
     parser.add_argument('--channels', type=str, default=None,
-                        help='저장할 채널 번호 (콤마로 구분, 예: "0,5,10,15" 또는 범위 "0-10"). None이면 전체 저장')
+                        help='Channel numbers to save (comma-separated e.g. "0,5,10" or range "0-10"). None saves all.')
 
-    # 원본 크기 resize 옵션 (기본값: True)
+    # Keep original image size (default: True)
     parser.add_argument('--no_keep_size', action='store_true',
-                        help='출력 이미지를 224x224로 유지 (기본: 원본 크기로 resize)')
+                        help='Keep 224x224 output size instead of resizing to original')
 
-    # spike 색상 옵션: 기본=흰색(255), --no_spike_white 시 검정(0)
+    # Spike color: default=white(255), --no_spike_white -> black(0)
     parser.add_argument('--no_spike_white', action='store_true',
-                        help='spike를 검정(0)으로 저장 (기본: 흰색(255), spikeW)')
+                        help='Save spikes as black(0) instead of white(255). Produces spikeB.')
 
     return parser.parse_args()
 
 
 def parse_channels(channel_str):
-    """채널 문자열을 리스트로 변환 (예: "0,5,10" -> [0,5,10], "0-10" -> [0,1,...,10])"""
+    """Parse channel string to list (e.g. "0,5,10" -> [0,5,10], "0-10" -> [0,1,...,10])"""
     if channel_str is None:
         return None
 
@@ -222,7 +219,7 @@ def get_transform():
     ])
 
 
-def run_inference(model_name='vgg16_bn', node='LIF', T=8, thresh=0.5, tau=2.0,
+def run_inference(model_name='vgg16_bn', node='LIF', T=8, thresh=1.5, tau=2.0,
                   data_dir=None, out_dir=None, channels='18,28', gpu_id=0,
                   batch_size=32, num_workers=4, no_keep_size=False, spike_white=True,
                   seed=None, mode='spike'):
@@ -261,21 +258,21 @@ def run_inference(model_name='vgg16_bn', node='LIF', T=8, thresh=0.5, tau=2.0,
         device = torch.device("cpu")
         print("[*] CUDA not available, using CPU.")
 
-    spike_color_str = "흰색(255)" if spike_white else "검정(0)"
-    print(f"[*] 입력 폴더: {data_dir}")
-    print(f"[*] 출력 폴더: {out_dir}")
-    print(f"[*] 원본 크기 유지: {not no_keep_size}")
-    print(f"[*] 배경: 회색({BG_GRAY}), spike: {spike_color_str}")
+    spike_color_str = "white(255)" if spike_white else "black(0)"
+    print(f"[*] Input directory : {data_dir}")
+    print(f"[*] Output directory: {out_dir}")
+    print(f"[*] Keep original size: {not no_keep_size}")
+    print(f"[*] Background: gray({BG_GRAY}), spike: {spike_color_str}")
     print(f"[*] Batch size: {batch_size}, Num workers: {num_workers}")
 
-    # 채널 파싱
+    # Parse channels
     selected_channels = parse_channels(channels)
     if selected_channels:
-        print(f"[*] 선택된 채널: {selected_channels}")
+        print(f"[*] Selected channels: {selected_channels}")
     else:
-        print("[*] 전체 채널 저장")
+        print("[*] Saving all channels")
 
-    # 1. 모델 생성 (node_type 전달)
+    # 1. Build model
     try:
         hybrid_model = HybridInferenceModel(
             model_name,
@@ -291,15 +288,15 @@ def run_inference(model_name='vgg16_bn', node='LIF', T=8, thresh=0.5, tau=2.0,
     hybrid_model.eval()
     hybrid_model.snn_node.reset()
 
-    # 2. 이미지 리스트업
+    # 2. Collect image files
     image_files = sorted(glob.glob(os.path.join(data_dir, '*.*')))
     image_files = [f for f in image_files if f.lower().endswith(('.png', '.jpg', '.jpeg', '.bmp'))]
 
     if not image_files:
-        print("[!] 이미지가 없습니다.")
+        print("[!] No images found.")
         return
 
-    # 저장 경로: raw는 SNN 파라미터 무관하므로 별도 태그
+    # Output path: raw features are model-only (no SNN params)
     if mode == 'raw':
         save_root = os.path.join(out_dir, f"{model_name}_raw")
     else:
@@ -308,11 +305,11 @@ def run_inference(model_name='vgg16_bn', node='LIF', T=8, thresh=0.5, tau=2.0,
             out_dir,
             f"{model_name}_{node}_T{T}_thresh{thresh}_tau{tau}_{color_tag}"
         )
-    print(f"[*] 결과가 저장될 위치: {save_root}")
+    print(f"[*] Results will be saved to: {save_root}")
 
     transform = get_transform()
 
-    # --- 데이터 로딩 및 배치 처리 ---
+    # --- Data loading and batch processing ---
     dataset = ImageDataset(image_files, transform)
     data_loader = torch.utils.data.DataLoader(
         dataset,
@@ -362,7 +359,7 @@ def run_inference(model_name='vgg16_bn', node='LIF', T=8, thresh=0.5, tau=2.0,
 
     print(f"\n[*] All {processed_count} images processed.")
 
-    # cleanup GPU memory
+    # Cleanup GPU memory
     del hybrid_model
     torch.cuda.empty_cache()
 
@@ -370,7 +367,7 @@ def run_inference(model_name='vgg16_bn', node='LIF', T=8, thresh=0.5, tau=2.0,
 def main():
     args = get_args()
 
-    # 상대 경로를 스크립트 기준 절대 경로로 변환
+    # Convert relative paths to absolute paths relative to script location
     data_dir = args.data_dir
     out_dir = args.out_dir
     if not os.path.isabs(data_dir):

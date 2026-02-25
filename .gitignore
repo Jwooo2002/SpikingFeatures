@@ -14,8 +14,9 @@ venv/
 env/
 .env/
 
-# Data (large files - store on HDD)
-data/
+# Data (large files - store on HDD, not tracked)
+data/*
+!data/.gitkeep
 weights/
 experiments/
 

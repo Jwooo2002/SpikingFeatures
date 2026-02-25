@@ -1,5 +1,5 @@
 """
-실험 완료 시 Notion DB 업데이트 스크립트
+Notion DB update script for experiment tracking.
 
 Usage:
     python notify_notion.py --name efficientnet_ch26 --status done --accuracy 0.87
@@ -25,7 +25,7 @@ def get_token():
 
 
 def find_page_by_name(token, name):
-    """DB에서 실험 이름으로 페이지 ID 검색"""
+    """Search for a page ID by experiment name in the database."""
     headers = {
         "Authorization": f"Bearer {token}",
         "Notion-Version": "2022-06-28",
@@ -39,13 +39,13 @@ def find_page_by_name(token, name):
     resp.raise_for_status()
     results = resp.json().get("results", [])
     if not results:
-        print(f"[!] '{name}' 항목을 DB에서 찾을 수 없음")
+        print(f"[!] Entry '{name}' not found in the database.")
         return None
     return results[0]["id"]
 
 
 def update_page(token, page_id, status, accuracy=None):
-    """Status / Accuracy 업데이트"""
+    """Update Status and Accuracy fields of a Notion page."""
     headers = {
         "Authorization": f"Bearer {token}",
         "Notion-Version": "2022-06-28",
@@ -63,12 +63,12 @@ def update_page(token, page_id, status, accuracy=None):
         json={"properties": props},
     )
     resp.raise_for_status()
-    print(f"[OK] Notion 업데이트: {status}" + (f", accuracy={accuracy}" if accuracy else ""))
+    print(f"[OK] Notion updated: {status}" + (f", accuracy={accuracy}" if accuracy else ""))
 
 
 def parse_accuracy_from_results(results_txt):
-    """detection_results.txt에서 N-Caltech faces/images 비율 파싱.
-    ncaltech 라인 없으면 Total 라인 fallback.
+    """Parse N-Caltech face detection ratio from detection_results.txt.
+    Falls back to Total line if no ncaltech line is found.
     """
     try:
         with open(results_txt) as f:
@@ -98,25 +98,25 @@ def parse_accuracy_from_results(results_txt):
                         print(f"[*] Accuracy source: {label} ({faces}/{images})")
                         return round(faces / images, 4)
     except Exception as e:
-        print(f"[!] accuracy 파싱 실패: {e}")
+        print(f"[!] Failed to parse accuracy: {e}")
     return None
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--name", required=True, help="실험 이름 (Notion Name 컬럼)")
+    parser.add_argument("--name", required=True, help="Experiment name (Notion Name column)")
     parser.add_argument("--status", required=True, choices=["pending", "running", "done", "failed"])
-    parser.add_argument("--accuracy", type=float, default=None, help="Accuracy 값 (선택)")
+    parser.add_argument("--accuracy", type=float, default=None, help="Accuracy value (optional)")
     parser.add_argument("--results_txt", type=str, default=None,
-                        help="detection_results.txt 경로 (지정 시 자동 파싱)")
+                        help="Path to detection_results.txt for automatic accuracy parsing")
     args = parser.parse_args()
 
     token = get_token()
     if not token:
-        print("[ERROR] NOTION_TOKEN을 찾을 수 없음. ~/.notion_secret 확인")
+        print("[ERROR] NOTION_TOKEN not found. Check ~/.notion_secret")
         return
 
-    # results_txt에서 자동 파싱
+    # Auto-parse accuracy from results file if provided
     accuracy = args.accuracy
     if accuracy is None and args.results_txt:
         accuracy = parse_accuracy_from_results(args.results_txt)
