@@ -1,16 +1,12 @@
 """
-Unified Pipeline: SNN Feature Extraction -> Overlay -> Data Prep -> Train -> Eval
+[DEPRECATED] This script is no longer maintained.
 
-Usage:
-    CUDA_VISIBLE_DEVICES=0 python run_pipeline.py \
-        --data_dir ./preprocess/celebA_grayscale \
-        --label ./label.txt \
-        --test_dir ./data/eval \
-        --channels "18,28" \
-        --max_epoch 500
+Use the following scripts instead:
+    calibrate.py    — Phase 1: Channel calibration   (Steps 1~3')
+    preprocess.py   — Phase 2: Training data prep    (Steps 4~6)
+    train_detect.py — Phase 3: Train & detect        (Step 7)
 
-    # Skip specific steps
-    python run_pipeline.py ... --skip infer overlay  # start from train
+See README.md for usage details.
 """
 import argparse
 import os
