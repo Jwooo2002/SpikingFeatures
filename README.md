@@ -122,24 +122,33 @@ SpikingFeatures/
 Find which SNN channels produce spike overlays most visually similar to real event frames.
 
 ```bash
+# Single model
 python calibrate.py \
-    --model vgg16_bn --T 8 --thresh 1.5 --tau 2.0 \
+    --models vgg16_bn --T 8 --thresh 1.5 --tau 2.0 \
     --prepare_dir ./data/prepare \
-    --work_dir ./calibration/vgg16_T8
+    --work_dir ./calibration/T8
+
+# Multiple models in one run
+python calibrate.py \
+    --models vgg16_bn resnet50 efficientnet_b0 \
+    --T 8 --thresh 1.5 --tau 2.0 \
+    --prepare_dir ./data/prepare \
+    --work_dir ./calibration/T8
 
 # Skip event frame generation if frames/ already exists
-python calibrate.py ... --skip frames
+python calibrate.py --models vgg16_bn ... --skip frames
 
-# Skip to ArtFID ranking only
-python calibrate.py ... --skip frames infer overlay
+# Skip to ArtFID ranking only (infer & overlay already done)
+python calibrate.py --models vgg16_bn ... --skip frames infer overlay
 ```
 
-**Output:** `./calibration/vgg16_T8/channel_ranking.csv`
+**Output:** `./calibration/T8/channel_ranking.csv`
 
 ```
-Rank,Channel,ArtFID_avg,FID_avg,LPIPS_avg
-1,ch_028,12.34,8.21,0.41
-2,ch_018,13.10,9.05,0.43
+Model,Rank,Channel,ArtFID_avg,FID_avg,LPIPS_avg
+vgg16_bn,1,ch_028,12.34,8.21,0.41
+vgg16_bn,2,ch_018,13.10,9.05,0.43
+resnet50,1,ch_031,11.80,7.95,0.39
 ...
 ```
 
